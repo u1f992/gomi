@@ -28,7 +28,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.WindowSizeMsg:
-		m.list.SetWidth(msg.Width)
+		// Reserve space for the help row rendered below the list in View().
+		// The help is wrapped in lipgloss Margin(1, 2): 1 row top + 1 row content
+		// + 1 row bottom = 3 rows tall, and 2 cols on each side = 4 cols total.
+		const (
+			helpReservedRows = 3
+			helpReservedCols = 4
+		)
+		listHeight := msg.Height - helpReservedRows
+		if listHeight < 1 {
+			listHeight = 1
+		}
+		m.list.SetSize(msg.Width, listHeight)
+		helpWidth := msg.Width - helpReservedCols
+		if helpWidth < 0 {
+			helpWidth = 0
+		}
+		m.help.Width = helpWidth
 		return m, tea.Batch(cmds...)
 
 	case FileListUpdatedMsg:

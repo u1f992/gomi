@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/babarot/gomi/internal/config"
 	"github.com/babarot/gomi/internal/trash"
@@ -57,6 +58,79 @@ func TestUpdate_WindowSizeMsg(t *testing.T) {
 
 	if model.list.Width() != 120 {
 		t.Errorf("list width = %d, want 120", model.list.Width())
+	}
+}
+
+// TestUpdate_WindowSizeMsg_ShrinksListHeight ensures the list shrinks
+// when the terminal becomes smaller than the initial default height.
+// Without this the list keeps its 30-line default and items get pushed
+// off the top of a small terminal (see issue with `gomi --restore` on
+// small windows).
+func TestUpdate_WindowSizeMsg_ShrinksListHeight(t *testing.T) {
+	m := newTestModel()
+
+	const termHeight = 20
+	msg := tea.WindowSizeMsg{Width: 80, Height: termHeight}
+	updated, _ := m.Update(msg)
+	model := asModel(t, updated)
+
+	if model.list.Height() > termHeight {
+		t.Errorf("list height = %d, want <= %d (terminal height); "+
+			"list is not following the terminal height and will push items off-screen",
+			model.list.Height(), termHeight)
+	}
+}
+
+// TestUpdate_WindowSizeMsg_SetsHelpWidth ensures the help model is told
+// the terminal width so it can gracefully truncate. Without this, a long
+// short-help row overflows the terminal width and the tail (e.g. "filter
+// • ? more") wraps off-screen.
+func TestUpdate_WindowSizeMsg_SetsHelpWidth(t *testing.T) {
+	m := newTestModel()
+
+	const termWidth = 70
+	msg := tea.WindowSizeMsg{Width: termWidth, Height: 20}
+	updated, _ := m.Update(msg)
+	model := asModel(t, updated)
+
+	if model.help.Width == 0 {
+		t.Fatal("help.Width = 0; the help model was not informed of the " +
+			"terminal width, so its View() will not truncate and may overflow")
+	}
+	if model.help.Width > termWidth {
+		t.Errorf("help.Width = %d, want <= %d (terminal width)",
+			model.help.Width, termWidth)
+	}
+}
+
+// TestView_FitsSmallTerminal renders the full list view (list + help)
+// after a WindowSizeMsg for a small terminal and asserts the rendered
+// output fits within the given size. This is the end-to-end check that
+// reproduces the small-window breakage.
+func TestView_FitsSmallTerminal(t *testing.T) {
+	m := newTestModel()
+	m.help = newHelpModel()
+	m.state.SetView(ListView)
+
+	const (
+		termWidth  = 70
+		termHeight = 20
+	)
+	msg := tea.WindowSizeMsg{Width: termWidth, Height: termHeight}
+	updated, _ := m.Update(msg)
+	model := asModel(t, updated)
+
+	view := model.View()
+
+	if h := lipgloss.Height(view); h > termHeight {
+		t.Errorf("View height = %d lines, want <= %d; "+
+			"output is taller than the terminal so the top rows scroll off",
+			h, termHeight)
+	}
+	if w := lipgloss.Width(view); w > termWidth {
+		t.Errorf("View width = %d cols, want <= %d; "+
+			"output is wider than the terminal so the right edge is clipped/wrapped",
+			w, termWidth)
 	}
 }
 
